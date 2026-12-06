@@ -90,7 +90,13 @@
    "sessions": [
     "5"
    ],
-   "posts": []
+   "posts": [
+    {
+     "title": "Apache Shiro joins the GitHub Secure Open Source Fund",
+     "url": "https://shiro.apache.org/blog/2026/11/apache-shiro-secure-open-source-fund.html",
+     "date": "2026-11-18"
+    }
+   ]
   },
   {
    "repo": "apache/solr",
@@ -994,7 +1000,13 @@
    "sessions": [
     "5"
    ],
-   "posts": []
+   "posts": [
+    {
+     "title": "What the GitHub Secure Open Source Fund changed in modernc.org/sqlite",
+     "url": "https://modern-c.blogspot.com/2026/11/what-github-secure-open-source-fund.html",
+     "date": "2026-11-17"
+    }
+   ]
   },
   {
    "repo": "czlonkowski/n8n-mcp",
@@ -1169,7 +1181,13 @@
    "sessions": [
     "5"
    ],
-   "posts": []
+   "posts": [
+    {
+     "title": "OpenAPI Stack joins the GitHub Secure Open Source Fund",
+     "url": "https://viljami.io/feed/openapi-stack-joins-the-github-secure-open-source-fund/",
+     "date": "2026-11-20"
+    }
+   ]
   },
   {
    "repo": "openbq-org/OpenBB",
@@ -1540,7 +1558,13 @@
    "sessions": [
     "5"
    ],
-   "posts": []
+   "posts": [
+    {
+     "title": "StackQL in the GitHub Secure Open Source Fund",
+     "url": "https://stackql.io/blog/product/stackql-github-secure-open-source-fund",
+     "date": "2026-11-20"
+    }
+   ]
   },
   {
    "repo": "stalwartlabs/stalwart",
