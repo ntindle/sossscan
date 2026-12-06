@@ -791,7 +791,11 @@ export function el(tag, attrs = {}, ...kids) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === null || v === undefined || v === false) continue;
     if (k === 'class') n.className = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(n.style, v);
+    // Styles go through the CSSOM: the content security policy has no 'unsafe-inline', so it blocks style attributes.
+    else if (k === 'style') {
+      if (typeof v === 'object') Object.assign(n.style, v);
+      else n.style.cssText = String(v);
+    }
     else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
     else if (k === 'html') n.innerHTML = v;
     else if ((k === 'href' || k === 'src' || k === 'action') && SCRIPT_URL.test(String(v).replace(/[\u0000-\u001f]/g, ''))) n.setAttribute(k, '#');

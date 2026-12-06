@@ -25,8 +25,9 @@ export const POST = route(async (req: NextRequest) => {
   const limited = rateLimit(req, 'app');
   if (limited) return limited;
   csrf(req);
-  const body = await jsonBody(req);
   const cfg = configOr404();
+  const sess = sessionOf(req);
+  const body = await jsonBody(req);
   const fixId = field(body, 'fix_id', { max: 60 });
   const fix = Object.hasOwn(FIXES, fixId) ? FIXES[fixId] : null;
   if (!fix) {
@@ -37,7 +38,6 @@ export const POST = route(async (req: NextRequest) => {
       'Use one of the fix ids that /api/app/status lists under fixes.',
     );
   }
-  const sess = sessionOf(req);
   const repo = parseRepo(field(body, 'repo', REPO_LENGTH));
   await requireAdmin(sess, repo);
   const [owner, name] = repo.split('/');

@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import config, { CSP, RETIRED } from '@/next.config.ts';
+import config, { CSP, INLINE, RETIRED } from '@/next.config.ts';
 import { HttpError } from '@/lib/http.ts';
+import { notFoundHtml, PAGES, pageHtml } from '@/lib/pages.ts';
 import { clientIp } from '@/lib/limits.ts';
 import { parseRepo } from '@/lib/public-scan.ts';
 import { Browser, useTestEnv } from './helpers.ts';
@@ -30,21 +31,43 @@ it('gives every page and file the security headers', async () => {
   expect(h['X-Content-Type-Options']).toBe('nosniff');
 });
 
-it('allows every inline script by its hash, and no others', () => {
-  const pages = fs
+/** The files in public/ with this extension, as text. */
+const publicFiles = (ext: string) =>
+  fs
     .readdirSync(PUBLIC, { recursive: true, encoding: 'utf8' })
-    .filter((f) => f.endsWith('.html'))
+    .filter((f) => f.endsWith(ext) && !f.startsWith('download'))
     .map((f) => fs.readFileSync(path.join(PUBLIC, f), 'utf8'));
+/** One directive's sources in the CSP, such as "script-src". */
+const directive = (name: string) => new RegExp(`(?:^|; )${name} ([^;]*)`).exec(CSP)![1];
+const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
+
+it('allows every inline script by its hash, and no others', () => {
   // Every <script> without a src, the JSON-LD data block included (a browser never runs that one, so its hash is
   // harmless). Two that are the same need one hash.
-  const inline = new Set(
-    pages.flatMap((p) => [...p.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1])),
-  );
+  const inline = new Set(publicFiles('.html').flatMap((p) => [...p.matchAll(INLINE.script)].map((m) => m[1])));
   expect(inline.size).toBeGreaterThanOrEqual(2); // the theme script and the home page's JSON-LD
-  for (const body of inline) {
-    expect(CSP).toContain(`'sha256-${createHash('sha256').update(body).digest('base64')}'`);
+  const scripts = directive('script-src');
+  for (const body of inline) expect(scripts).toContain(sha256(body));
+  expect(scripts.split("'sha256-").length - 1).toBe(inline.size);
+});
+
+it('allows every inline style by its hash, and nothing else inline: no unsafe-inline and no style attributes', () => {
+  const styles = directive('style-src');
+  expect(styles).not.toContain('unsafe-inline');
+  const inline = new Set(publicFiles('.html').flatMap((p) => [...p.matchAll(INLINE.style)].map((m) => m[1])));
+  expect(inline.size).toBe(1); // the home page's plain list for browsers without JavaScript
+  for (const body of inline) expect(styles).toContain(sha256(body));
+  expect(styles.split("'sha256-").length - 1).toBe(inline.size);
+  // The policy would block a style attribute, or a <style> a script makes: the pages and their scripts have none.
+  const rendered = [...PAGES.map((p) => pageHtml(p.path)), notFoundHtml()];
+  for (const text of [...publicFiles('.html'), ...publicFiles('.js'), ...rendered]) {
+    expect(text).not.toMatch(/<[a-z][^>]*\sstyle\s*=|setAttribute\(\s*['"]style|createElement\(\s*['"]style/i);
+    expect([...text.matchAll(/<style\b/g)].length).toBe([...text.matchAll(INLINE.style)].length);
   }
-  expect(CSP.split("'sha256-").length - 1).toBe(inline.size);
+  // The page's el() helper sets a style it's given through the CSSOM, which the policy allows (the map's stages
+  // pass `style: '--i:N'`), never as an attribute.
+  const core = fs.readFileSync(path.join(PUBLIC, 'shared', 'core.js'), 'utf8');
+  expect(core).toContain('else n.style.cssText = String(v);');
 });
 
 it('rate-limits public scans per address', async () => {
@@ -57,6 +80,30 @@ it('rate-limits public scans per address', async () => {
   expect(Number(r.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
   expect(r.headers.get('cache-control')).toBe('no-store'); // a CDN must never keep a refusal
   expect((await c.get('/api/scan/octo/demo')).status).toBe(429); // the cacheable address counts too
+});
+
+it('gives the limits and what is left of them in RateLimit headers, as draft-ietf-httpapi-ratelimit-headers-12 does', async () => {
+  const c = new Browser();
+  const policy = '"scan-minute";q=6;w=60, "scan-hour";q=40;w=3600';
+  const first = await c.post('/api/scan', { repo: 'octo/demo' }, {});
+  expect(first.headers.get('cache-control')).toBe('no-store');
+  expect(first.headers.get('ratelimit-policy')).toBe(policy);
+  expect(first.headers.get('ratelimit')).toBe('"scan-minute";a=5;w=60, "scan-hour";a=39;w=3600');
+  for (let i = 0; i < 5; i++) expect((await c.post('/api/scan', { repo: 'octo/demo' }, {})).status).toBe(200);
+  const refused = await c.post('/api/scan', { repo: 'octo/demo' }, {});
+  expect(refused.status).toBe(429);
+  expect(refused.headers.get('ratelimit-policy')).toBe(policy);
+  const left = /^"scan-minute";a=0;w=(\d+), "scan-hour";a=34;w=(\d+)$/.exec(refused.headers.get('ratelimit') || '');
+  expect(left).not.toBeNull();
+  // Retry-After never names a time before the window ends.
+  expect(Number(refused.headers.get('retry-after'))).toBeGreaterThanOrEqual(Number(left![1]));
+});
+
+it('gives a scan the CDN may keep only the policy, since what is left is one address’s count', async () => {
+  const res = await new Browser().get('/api/scan/octo/demo');
+  expect(res.headers.get('cache-control')).toContain('s-maxage=');
+  expect(res.headers.get('ratelimit-policy')).toBe('"scan-minute";q=6;w=60, "scan-hour";q=40;w=3600');
+  expect(res.headers.has('ratelimit')).toBe(false);
 });
 
 it('lets a CDN cache GET scans, but not POST ones', async () => {

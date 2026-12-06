@@ -32,7 +32,8 @@ import pkg from '../package.json';
 import { count } from './counts.ts';
 import { siteUrl } from './env.ts';
 import type { ErrorCode } from './http.ts';
-import { clientIp, limited, rateLimitError } from './limits.ts';
+import { recordLimits, withLimitHeaders } from './limit-headers.ts';
+import { check, clientIp, rateLimitError } from './limits.ts';
 import { callTool, isTool, TOOL_NAMES, type ToolResult, tools } from './mcp-tools.ts';
 import { type MediaRange, parseAccept } from './negotiate.ts';
 import { REPO_URL, SITE } from './pages.ts';
@@ -229,8 +230,12 @@ async function readBody(req: Request): Promise<{ text: string } | 'too-large' | 
   }
 }
 
-/** POST /mcp: one JSON-RPC message in, one answer out. */
+/** POST /mcp: one JSON-RPC message in, one answer out, with the RateLimit headers once the limit has counted it. */
 export async function mcpPost(req: Request): Promise<Response> {
+  return withLimitHeaders(req, await answerPost(req));
+}
+
+async function answerPost(req: Request): Promise<Response> {
   const origin = req.headers.get('origin');
   if (origin !== null && !ownOrigin(origin)) {
     return refuse(
@@ -240,11 +245,12 @@ export async function mcpPost(req: Request): Promise<Response> {
     );
   }
   const ip = clientIp(req.headers);
-  const wait = limited('mcp', ip);
+  const { wait, items } = check('mcp', ip);
   if (wait) {
-    const e = rateLimitError('mcp', wait);
+    const e = rateLimitError('mcp', wait, items);
     return refuse(429, e.message, e.hint, 'rate_limited', e.headers);
   }
+  recordLimits(req, items);
   if (!isJsonType(req.headers.get('content-type'))) {
     return refuse(
       415,

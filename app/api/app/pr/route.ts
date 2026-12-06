@@ -17,9 +17,9 @@ export const POST = route(async (req: NextRequest) => {
   const limited = rateLimit(req, 'app');
   if (limited) return limited;
   csrf(req);
-  const body = await jsonBody(req);
   const cfg = configOr404();
   const sess = sessionOf(req);
+  const body = await jsonBody(req);
   const p = unseal<Plan & { login: string }>('plan', field(body, 'plan', { min: 20, max: 3_000_000 }), PLAN_TTL);
   if (!p || p.login !== sess.login.toLowerCase()) {
     throw new HttpError(410, 'preview_expired', 'This preview has expired.', 'Preview the fix again.');

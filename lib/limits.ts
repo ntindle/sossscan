@@ -6,6 +6,7 @@
 import type { NextResponse } from 'next/server';
 import { onVercel } from './env.ts';
 import { errorJson, HttpError } from './http.ts';
+import { type LimitItem, limitHeaders, recordLimits } from './limit-headers.ts';
 
 /** (window in seconds, allowed requests) per bucket. */
 const LIMITS = {
@@ -27,6 +28,8 @@ const COUNTED: Record<Bucket, string> = {
   count: 'counts from the page',
 };
 const PER: Record<number, string> = { 60: 'a minute', 3600: 'an hour' };
+/** The window's part of a policy name in the RateLimit headers: "scan-minute", "scan-hour". */
+const WINDOW_NAME: Record<number, string> = { 60: 'minute', 3600: 'hour' };
 
 /** What one address may send, in words: "6 scan requests a minute and 40 an hour". */
 export function allowance(bucket: Bucket): string {
@@ -39,14 +42,17 @@ function inWords(seconds: number): string {
   return `${Math.ceil(seconds / 60)} minutes`;
 }
 
-/** The refusal for an address over its limit, which may try again in `wait` seconds. */
-export function rateLimitError(bucket: Bucket, wait: number): HttpError {
+/**
+ * The refusal for an address over its limit, which may try again in `wait` seconds. With the limits as check() found
+ * them, it carries the RateLimit headers too (lib/limit-headers.ts).
+ */
+export function rateLimitError(bucket: Bucket, wait: number, items?: readonly LimitItem[]): HttpError {
   return new HttpError(
     429,
     'rate_limited',
     `Too many requests from your IP address, which can make ${allowance(bucket)}.`,
     `Try again in ${inWords(wait)}.`,
-    { 'Retry-After': String(wait) },
+    { 'Retry-After': String(wait), ...(items && limitHeaders(items)) },
   );
 }
 
@@ -74,8 +80,16 @@ export function clientIp(headers: Headers): string {
   return 'direct';
 }
 
-/** Seconds to wait before this address may try again, or 0 when the request can go ahead (and is counted). */
-export function limited(bucket: Bucket, ip: string, now = Date.now() / 1000): number {
+/** Whole seconds until a request counted at `at` leaves a window of `window` seconds, at least 1. */
+function secondsLeft(window: number, at: number, now: number): number {
+  return Math.max(1, Math.floor(window - (now - at)) + 1);
+}
+
+/**
+ * This address against each of the bucket's limits. `wait` is the seconds to wait before it may try again, or 0 when
+ * the request can go ahead, and is then counted. `items` says how much of each limit is left afterwards.
+ */
+export function check(bucket: Bucket, ip: string, now = Date.now() / 1000): { wait: number; items: LimitItem[] } {
   const rules = LIMITS[bucket];
   const longest = Math.max(...rules.map(([w]) => w));
   if (hits.size > 20_000) {
@@ -85,18 +99,39 @@ export function limited(bucket: Bucket, ip: string, now = Date.now() / 1000): nu
   let q = hits.get(key);
   if (!q) hits.set(key, (q = []));
   while (q.length && now - q[0] > longest) q.shift();
-  for (const [window, allowed] of rules) {
-    const recent = q.filter((t) => now - t <= window);
-    if (recent.length >= allowed) return Math.max(1, Math.floor(window - (now - recent[0])) + 1);
+  const counts = rules.map(([window]) => q.filter((t) => now - t <= window));
+  let wait = 0;
+  rules.forEach(([window, allowed], i) => {
+    if (!wait && counts[i].length >= allowed) wait = secondsLeft(window, counts[i][0], now);
+  });
+  if (!wait) {
+    q.push(now);
+    for (const recent of counts) recent.push(now);
   }
-  q.push(now);
-  return 0;
+  const items = rules.map(([window, allowed], i) => ({
+    name: `${bucket}-${WINDOW_NAME[window]}`,
+    quota: allowed,
+    window,
+    available: Math.max(0, allowed - counts[i].length),
+    reset: counts[i].length ? Math.min(window, secondsLeft(window, counts[i][0], now)) : window,
+  }));
+  return { wait, items };
 }
 
-/** A 429 response when this request's address is over the limit, otherwise null. Nothing caches it (errorJson). */
+/** Seconds to wait before this address may try again, or 0 when the request can go ahead (and is counted). */
+export function limited(bucket: Bucket, ip: string, now = Date.now() / 1000): number {
+  return check(bucket, ip, now).wait;
+}
+
+/**
+ * A 429 response when this request's address is over the limit, otherwise null. Nothing caches the 429 (errorJson).
+ * A request that goes ahead gets the RateLimit headers when its route answers (route() in lib/http.ts).
+ */
 export function rateLimit(req: Request, bucket: Bucket): NextResponse | null {
-  const wait = limited(bucket, clientIp(req.headers));
-  return wait ? errorJson(rateLimitError(bucket, wait)) : null;
+  const { wait, items } = check(bucket, clientIp(req.headers));
+  if (wait) return errorJson(rateLimitError(bucket, wait, items));
+  recordLimits(req, items);
+  return null;
 }
 
 export function resetLimits(): void {

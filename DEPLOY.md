@@ -217,7 +217,7 @@ If you change what's counted, change the privacy page with it: `tests/counts.tes
 - **Build check:** to test a build locally without an account, run `npx vercel@65.9.0 build`. It needs a linked project, or a placeholder `.vercel/project.json` with `{"projectId":"x","orgId":"x","settings":{"framework":"nextjs"}}`.
 - **Dependencies:** `npm install <package>@<version>`, then commit `package.json` and `package-lock.json`. `.npmrc` keeps out anything published in the last 7 days and runs no install scripts.
 - **The OSS-Fuzz list:** refresh it now and then with `npm run ossfuzz` (with `GITHUB_TOKEN` set, or `gh` signed in), and commit `lib/ossfuzz.json`.
-- **An inline script in `public/index.html`:** its hash in the content security policy is computed when the site builds, so a deploy picks it up. A test (`tests/hardening.test.ts`) checks that every inline script has one.
+- **An inline script or `<style>` in `public/index.html`:** its hash in the content security policy is computed when the site builds, so a deploy picks it up. A test (`tests/hardening.test.ts`) checks that every inline script and style has one. The policy allows no other inline style, so style attributes (`style="…"`) don't apply: use a class in the stylesheet instead.
 
 ## Free plan limits (November 2026)
 Vercel's free Hobby plan includes, each month:

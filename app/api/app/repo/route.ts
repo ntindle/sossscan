@@ -31,9 +31,9 @@ export const POST = route(async (req: NextRequest) => {
   const limited = rateLimit(req, 'app');
   if (limited) return limited;
   csrf(req);
-  const body = await jsonBody(req);
   const cfg = configOr404();
   const sess = sessionOf(req);
+  const body = await jsonBody(req);
   const repo = parseRepo(field(body, 'repo', REPO_LENGTH));
   const key = `${sess.login.toLowerCase()}\n${repo.toLowerCase()}`;
   const hit = repoCache.get(key);

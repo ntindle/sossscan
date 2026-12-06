@@ -1,5 +1,6 @@
 /** Small helpers for the route handlers: the API's errors, JSON bodies, query values and the CSRF check. */
 import { NextResponse } from 'next/server';
+import { withLimitHeaders } from './limit-headers.ts';
 
 /**
  * What went wrong, as a code a program can branch on, with what it means. A code keeps its meaning, and a new kind of
@@ -17,6 +18,7 @@ export const ERROR_CODES = {
   rate_limited: 'Too many requests from your IP address. The Retry-After header says how many seconds to wait.',
   internal_error: 'Something went wrong on the server.',
   scanner_busy: 'The scans this server instance runs at once were all busy for the 2 minutes the request waited.',
+  unsupported_media_type: "The request body isn't sent as JSON: its Content-Type header isn't application/json.",
 
   missing_header: "The X-Requested-With header that the site's page sends is missing.",
   sign_in_required: "There's no GitHub sign-in, or it has expired.",
@@ -84,14 +86,19 @@ export function errorResponse(e: unknown): NextResponse {
   return errorJson(internalError());
 }
 
-/** Wrap a route handler so an HttpError (or a crash) becomes a JSON error response. */
+/**
+ * Wrap a route handler so an HttpError (or a crash) becomes a JSON error response, and the answer to a request a rate
+ * limit counted carries the RateLimit headers (lib/limit-headers.ts).
+ */
 export function route<A extends unknown[]>(fn: (...args: A) => Promise<Response> | Response) {
   return async (...args: A): Promise<Response> => {
+    let res: Response;
     try {
-      return await fn(...args);
+      res = await fn(...args);
     } catch (e) {
-      return errorResponse(e);
+      res = errorResponse(e);
     }
+    return withLimitHeaders(args[0], res);
   };
 }
 
@@ -162,6 +169,25 @@ export function csrf(req: Request): void {
       'Send the header X-Requested-With: sosf.',
     );
   }
+}
+
+/**
+ * A public endpoint that takes a JSON body must be sent it as JSON. A browser asks first before it sends that across
+ * sites (a CORS preflight, which this API never approves), so a page on another site can't make its visitors' browsers
+ * start scans. The site's own page sends this header, and the app's endpoints already need X-Requested-With (csrf).
+ */
+export function requireJson(req: Request): void {
+  const type = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (type !== 'application/json') throw notJson();
+}
+
+export function notJson(): HttpError {
+  return new HttpError(
+    415,
+    'unsupported_media_type',
+    "The request body isn't sent as JSON.",
+    'Send the header Content-Type: application/json with a JSON object as the body.',
+  );
 }
 
 /** A request's JSON object (or a body already read, as a Response: app/api/count measures its body first). */
