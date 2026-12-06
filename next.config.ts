@@ -6,21 +6,30 @@ import type { NextConfig } from 'next';
 
 const PUBLIC = path.join(process.cwd(), 'public');
 
-/** CSP hashes for the pages' few inline scripts, so no other inline script can run. Computed at build time. */
-function scriptHashes(): string {
+/** An inline <script> (one without src) or <style> element, with its text as the first group. */
+export const INLINE = {
+  script: /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g,
+  style: /<style[^>]*>([\s\S]*?)<\/style>/g,
+};
+
+/**
+ * CSP hashes for the pages' few inline scripts and styles, so no other inline script runs and no other inline style
+ * applies. Computed at build time. The pages have no style attributes (a test checks), so styles need no 'unsafe-inline'.
+ */
+function inlineHashes(kind: keyof typeof INLINE): string {
   const found = new Set<string>();
   for (const file of readdirSync(PUBLIC, { recursive: true, encoding: 'utf8' })) {
     if (!file.endsWith('.html')) continue;
     const text = readFileSync(path.join(PUBLIC, file), 'utf8');
-    for (const m of text.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)) {
+    for (const m of text.matchAll(INLINE[kind])) {
       found.add(`'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
     }
   }
-  return [...found].sort().join(' ');
+  return ["'self'", ...[...found].sort()].join(' ');
 }
 
 export const CSP =
-  `default-src 'self'; script-src 'self' ${scriptHashes()}; style-src 'self' 'unsafe-inline'; ` +
+  `default-src 'self'; script-src ${inlineHashes('script')}; style-src ${inlineHashes('style')}; ` +
   "img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; " +
   "frame-ancestors 'none'; form-action 'self'";
 
@@ -32,7 +41,7 @@ export const SECURITY_HEADERS = [
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
   ...((process.env.SITE_BASE_URL || '').startsWith('https://')
-    ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }]
+    ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' }]
     : []),
 ];
 

@@ -26,7 +26,7 @@ curl -X POST https://sossscan.ntindle.com/api/scan \
   -d '{"repo": "ntindle/sossscan", "refresh": true}'
 ```
 
-The body is a JSON object:
+The body is a JSON object, sent with `Content-Type: application/json`. A body sent as anything else gets a 415, so a page on another site can't make its visitors' browsers start scans.
 
 | Field | Type | What it does |
 |---|---|---|
@@ -162,6 +162,7 @@ Every error, at any address under `/api/`, comes back as JSON in this form:
 | 404 | `scan_failed` | The scan has no results for another reason: GitHub refused or rate-limited its first request, or didn't answer it. The message has the scanner's words. |
 | 404 | `not_found` | No endpoint has this address. |
 | 405 | `method_not_allowed` | The endpoint doesn't take this method. The `Allow` header lists the ones it takes. |
+| 415 | `unsupported_media_type` | The POST body isn't sent as JSON: its `Content-Type` isn't `application/json`. |
 | 422 | `invalid_repo` | The repository isn't given as `owner/repo` or a github.com address. |
 | 422 | `invalid_request` | The POST body isn't a JSON object, or its `repo` is missing or isn't 3 to 200 characters long. |
 | 429 | `rate_limited` | Too many requests from your IP address. The `Retry-After` header says how many seconds to wait. |
@@ -173,6 +174,8 @@ Error responses aren't cached, and neither are scans GitHub rate-limited. A scan
 ## Limits
 
 Each IP address can make 6 scan requests a minute and 40 an hour. GET and POST count together, and so do requests the server answers from its cache, but a request the CDN answers doesn't reach the server, so it doesn't count. Each server instance runs at most 3 scans at once, and a scan waits up to two minutes for its turn before the 503. The site can run on several instances that each keep their own count, so the limits are approximate.
+
+Answers that count carry two headers, as [draft-ietf-httpapi-ratelimit-headers-12](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) writes them. `RateLimit-Policy` gives the limits, such as `"scan-minute";q=6;w=60, "scan-hour";q=40;w=3600`: each one's quota `q` and window `w` in seconds. `RateLimit` gives what's left of them for your address, such as `"scan-minute";a=5;w=60`: `a` requests allowed now, and `w` seconds until the oldest one counted stops counting. It's the count of the instance that answered, so treat it as a hint. A scan the CDN may keep carries only `RateLimit-Policy`, since `RateLimit` is one address's count. After a 429, wait as long as `Retry-After` says.
 
 ## The app endpoints
 

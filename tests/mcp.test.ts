@@ -553,6 +553,14 @@ describe('the HTTP endpoint', () => {
     expect((await rpc(await legacy('ping', undefined, { headers: from('198.51.100.8') }))).result).toEqual({});
   });
 
+  it('gives the limit and what is left of it in RateLimit headers', async () => {
+    const first = await legacy('ping');
+    expect(first.headers.get('ratelimit-policy')).toBe('"mcp-minute";q=120;w=60');
+    expect(first.headers.get('ratelimit')).toBe('"mcp-minute";a=119;w=60');
+    expect((await rpc(first)).result).toEqual({});
+    expect((await legacy('ping')).headers.get('ratelimit')).toMatch(/^"mcp-minute";a=118;w=(?:59|60)$/);
+  });
+
   it('sends the security headers, where it is documented, and no cookies or CORS headers', async () => {
     for (const [method, body] of [
       ['POST', JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })],

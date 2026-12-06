@@ -54,7 +54,7 @@ It needs Node.js 20 or newer, sends only GET requests, and takes its token from 
 
 ## Limits
 
-- Each IP address can make 6 scan requests a minute and 40 an hour. Past that, the API answers 429, and the `Retry-After` header says how many seconds to wait. When requests go out through a shared service, other people's scans count against the same address.
+- Each IP address can make 6 scan requests a minute and 40 an hour. Past that, the API answers 429, and the `Retry-After` header says how many seconds to wait. The `RateLimit` header says how many are left, except on answers the CDN may keep, which carry only `RateLimit-Policy`. When requests go out through a shared service, other people's scans count against the same address.
 - A scan is cached for 6 hours, by the server and by the CDN in front of it, so a report can be up to about 12 hours old. `scanned_at` says when it ran. A request the CDN answers doesn't count against the limit.
 - To skip the cache, POST to `/api/scan` with `{"repo": "OWNER/REPO", "refresh": true}`. It counts against the same limit.
 - Each server instance runs 3 scans at once. A request that waits 2 minutes for its turn gets a 503.

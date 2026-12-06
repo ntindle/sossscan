@@ -12,7 +12,7 @@
  * checks the schemas against real reports and real error answers.
  */
 import pkg from '../package.json';
-import { ERROR_CODES, type ErrorCode, errorBody, field, HttpError, internalError } from './http.ts';
+import { ERROR_CODES, type ErrorCode, errorBody, field, HttpError, internalError, notJson } from './http.ts';
 import { allowance, rateLimitError } from './limits.ts';
 import { SITE } from './pages.ts';
 import {
@@ -45,6 +45,7 @@ export const PUBLIC_ERROR_CODES: readonly ErrorCode[] = [
   'rate_limited',
   'internal_error',
   'scanner_busy',
+  'unsupported_media_type',
 ];
 
 /** The statuses a result can have, in the order a report's summary lists them. */
@@ -534,6 +535,22 @@ const RETRY_AFTER: Json = {
   example: 42,
 };
 
+const RATELIMIT_POLICY: Json = {
+  description:
+    'The limits this request counts against, as draft-ietf-httpapi-ratelimit-headers-12 writes them: each policy is a name, its quota `q` and its window `w` in seconds.',
+  schema: { type: 'string' },
+  example: '"scan-minute";q=6;w=60, "scan-hour";q=40;w=3600',
+};
+
+const RATELIMIT: Json = {
+  description:
+    "What's left of each policy for this IP address: `a` requests allowed now, and `w` seconds until the oldest one counted stops counting. Each server instance counts on its own, so it's a hint: after a 429, wait as long as `Retry-After` says. Answers the CDN may keep don't carry it, since it's one address's count.",
+  schema: { type: 'string' },
+  example: '"scan-minute";a=5;w=60, "scan-hour";a=39;w=3600',
+};
+
+const LIMIT_HEADERS: Json = { 'RateLimit-Policy': RATELIMIT_POLICY, RateLimit: RATELIMIT };
+
 const NO_RESULTS: Json = errorResponse(
   'The scan has no results. A private repository gets exactly the answer a missing one gets.',
   {
@@ -545,7 +562,7 @@ const NO_RESULTS: Json = errorResponse(
 const RATE_LIMITED_RESPONSE: Json = errorResponse(
   `Too many requests from this IP address, which can make ${allowance('scan')}.`,
   { rate_limited: ['Over the limit', rateLimitError('scan', 42)] },
-  { 'Retry-After': RETRY_AFTER },
+  { 'Retry-After': RETRY_AFTER, ...LIMIT_HEADERS },
 );
 
 const INTERNAL_ERROR: Json = errorResponse('Something went wrong on the server.', {
@@ -560,7 +577,7 @@ const SCANNER_BUSY: Json = errorResponse(
 function reportResponse(cacheControl: string): Json {
   return {
     description: 'The report.',
-    headers: { 'Cache-Control': { description: cacheControl, schema: { type: 'string' } } },
+    headers: { 'Cache-Control': { description: cacheControl, schema: { type: 'string' } }, ...LIMIT_HEADERS },
     content: {
       'application/json': {
         schema: REPORT_SCHEMA,
@@ -575,7 +592,7 @@ function reportResponse(cacheControl: string): Json {
 /** No key, token or sign-in: an empty list says so to tools that would otherwise ask for one. */
 const NO_AUTH: Json[] = [];
 
-const RATE_LIMIT_NOTE = `Each IP address can make ${allowance('scan')}, GET and POST together.`;
+const RATE_LIMIT_NOTE = `Each IP address can make ${allowance('scan')}, GET and POST together. The \`RateLimit-Policy\` and \`RateLimit\` headers give these limits and what's left of them.`;
 
 // ---------------------------------------------------------------------------------------------- paths
 const PATHS = {
@@ -635,6 +652,9 @@ const PATHS = {
         422: errorResponse("The body isn't a JSON object with a valid `repo`.", {
           missing_repo: ['No repo in the body', thrown(() => field({}, 'repo', REPO_LENGTH))],
           invalid_repo: ['Not a repository', invalidRepo()],
+        }),
+        415: errorResponse("The body isn't sent as JSON: its `Content-Type` isn't `application/json`.", {
+          unsupported_media_type: ['Sent as text/plain', notJson()],
         }),
         429: RATE_LIMITED_RESPONSE,
         500: INTERNAL_ERROR,

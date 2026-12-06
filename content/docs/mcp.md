@@ -93,7 +93,7 @@ When a tool can't do what it was asked, it returns a result with `isError: true`
 
 ## Limits
 
-- Each IP address can send 120 MCP requests a minute. Past that, the server answers 429, and the `Retry-After` header says how many seconds to wait.
+- Each IP address can send 120 MCP requests a minute. Past that, the server answers 429, and the `Retry-After` header says how many seconds to wait. Each answer carries `RateLimit-Policy` and `RateLimit` headers with the limit and what's left of it, as the [API's limits](/docs/api#limits) describe.
 - Each call to `scan_repository` or `fix_prompt` also counts as a scan request, under the API's limit: 6 a minute and 40 an hour for each IP address, for the API and the MCP server together. Past that, the tool returns a `rate_limited` error whose `retry_after` is the wait in seconds.
 - A new scan takes about 5 to 30 seconds, and a scan from the last 6 hours is reused. Each server instance runs 3 scans at once, and a scan waits up to 2 minutes for its turn.
 - A request body can be up to 64 KiB.

@@ -159,6 +159,35 @@ describe('errors under /api/', () => {
     ]);
   });
 
+  it('answers 415 unsupported_media_type for a POST body not sent as JSON', async () => {
+    const c = new Browser();
+    const body = JSON.stringify({ repo: 'octo/demo' });
+    for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) {
+      const res = await c.request('POST', '/api/scan', { body, headers: { 'content-type': type } });
+      const refused = await apiError(res, 415, 'unsupported_media_type');
+      expect(refused.error.hint).toBe('Send the header Content-Type: application/json with a JSON object as the body.');
+    }
+    const ok = await c.request('POST', '/api/scan', {
+      body,
+      headers: { 'content-type': 'Application/JSON; charset=utf-8' },
+    });
+    expect(ok.status).not.toBe(415);
+  });
+
+  it('asks for a sign-in before it reads the body, on every app endpoint', async () => {
+    configure();
+    const c = new Browser();
+    for (const to of ['/api/app/repo', '/api/app/check', '/api/app/fix', '/api/app/pr/preview', '/api/app/pr']) {
+      // A body each endpoint would refuse, and no sign-in: the answer is the sign-in, not the body.
+      await apiError(await c.post(to, { repo: '..', fix_id: 'no-such-fix', plan: 'x' }), 401, 'sign_in_required');
+      const res = await c.request('POST', to, {
+        body: 'not json',
+        headers: { 'content-type': 'application/json', 'x-requested-with': 'sosf' },
+      });
+      await apiError(res, 401, 'sign_in_required');
+    }
+  });
+
   it('answers 404 scan_failed, with the scanner’s words, when GitHub never answered the scan', async () => {
     // The fake GitHub answers no request made with the server's own token, so the scan stops at its first.
     const res = await new Browser().get('/api/scan/octo/demo');
