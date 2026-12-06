@@ -14,6 +14,11 @@
         "label": "Advanced setup, which also scans fork PRs: .github/workflows/codeql.yml",
         "lang": "yaml",
         "code": "name: CodeQL\non:\n  push:\n    branches: [{branch}]\n  pull_request:\n    branches: [{branch}]\n  schedule:\n    - cron: '30 4 * * 1'\n\npermissions:\n  contents: read\n\njobs:\n  analyze:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n      security-events: write\n    strategy:\n      fail-fast: false\n      matrix:\n        # Your languages: actions, c-cpp, csharp, go, java-kotlin,\n        # javascript-typescript, python, ruby, rust, swift.\n        # Compiled languages may also need a build-mode (see the docs).\n        language: [actions, python]\n    steps:\n      - uses: {{pin:actions/checkout}}\n        with:\n          persist-credentials: false\n      - uses: {{pin:github/codeql-action/init}}\n        with:\n          languages: ${{ matrix.language }}\n          queries: security-extended\n      - uses: {{pin:github/codeql-action/analyze}}\n        with:\n          category: /language:${{ matrix.language }}\n"
+      },
+      {
+        "label": "Or turn on default setup with gh-secure, GitHub Security Lab's extension for the GitHub CLI",
+        "lang": "shell",
+        "code": "gh extension install GitHubSecurityLab/gh-secure\ngh secure status --repo {owner}/{repo}          # what's on now\ngh secure code-scanning --repo {owner}/{repo}\n"
       }
     ],
     "pitfalls": [
@@ -32,6 +37,10 @@
       {
         "label": "Set code scanning merge protection",
         "url": "https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/set-merge-protection"
+      },
+      {
+        "label": "gh-secure, GitHub Security Lab's CLI extension",
+        "url": "https://github.com/GitHubSecurityLab/gh-secure"
       }
     ]
   },
@@ -662,7 +671,13 @@
       "Merge security update PRs quickly, grouped if there are many. Cooldowns never delay them.",
       "For a library, release a patched version so your users get the fix too."
     ],
-    "snippets": [],
+    "snippets": [
+      {
+        "label": "Or with gh-secure, GitHub Security Lab's extension for the GitHub CLI",
+        "lang": "shell",
+        "code": "gh extension install GitHubSecurityLab/gh-secure\ngh secure status --repo {owner}/{repo}          # what's on now\ngh secure dependabot --repo {owner}/{repo}\n"
+      }
+    ],
     "pitfalls": [
       "Dependabot can't see what it can't parse. ImageMagick, a C project, only gets updates for its GitHub Actions.",
       "Dismissing alerts as \"not used\" without checking. Record why in the dismissal comment.",
@@ -680,6 +695,10 @@
       {
         "label": "Submitting dependencies automatically",
         "url": "https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/submit-dependencies-automatically"
+      },
+      {
+        "label": "gh-secure, GitHub Security Lab's CLI extension",
+        "url": "https://github.com/GitHubSecurityLab/gh-secure"
       }
     ]
   },

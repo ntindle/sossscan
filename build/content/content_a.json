@@ -338,6 +338,11 @@
     "label": "Turn on secret scanning and push protection for every public repo you own",
     "lang": "shell",
     "code": "gh repo list {owner} --visibility public --no-archived --source --limit 1000 \\\n  --json nameWithOwner --jq '.[].nameWithOwner' |\nwhile read -r r; do\n  gh api -X PATCH \"repos/$r\" --silent -f 'security_and_analysis[secret_scanning][status]=enabled' &&\n  gh api -X PATCH \"repos/$r\" --silent -f 'security_and_analysis[secret_scanning_push_protection][status]=enabled' &&\n  echo \"on: $r\"\ndone\n"
+   },
+   {
+    "label": "Or with gh-secure, GitHub Security Lab's extension for the GitHub CLI, which turns on push protection too",
+    "lang": "shell",
+    "code": "gh extension install GitHubSecurityLab/gh-secure\ngh secure status --repo {owner}/{repo}          # what's on now\ngh secure secret-scanning --repo {owner}/{repo}\n"
    }
   ],
   "pitfalls": [
@@ -352,6 +357,10 @@
    {
     "label": "Enabling secret scanning",
     "url": "https://docs.github.com/en/code-security/how-tos/secure-your-secrets/detect-secret-leaks/enable-secret-scanning"
+   },
+   {
+    "label": "gh-secure, GitHub Security Lab's CLI extension",
+    "url": "https://github.com/GitHubSecurityLab/gh-secure"
    }
   ]
  },
@@ -370,6 +379,11 @@
     "label": "Unblock a push by removing the secret from your commits",
     "lang": "shell",
     "code": "# Secret is in your latest commit: delete it from the file, then\ngit commit --amend --all\ngit push\n\n# Secret is in an earlier commit (the push error lists every commit that has it)\ngit rebase -i <EARLIEST-COMMIT>~1   # change \"pick\" to \"edit\" for that commit\n# ...delete the secret from the file, then:\ngit add .\ngit commit --amend\ngit rebase --continue\ngit push\n"
+   },
+   {
+    "label": "Or with gh-secure, GitHub Security Lab's extension for the GitHub CLI, which turns on secret scanning and push protection together",
+    "lang": "shell",
+    "code": "gh extension install GitHubSecurityLab/gh-secure\ngh secure status --repo {owner}/{repo}          # what's on now\ngh secure secret-scanning --repo {owner}/{repo}\n"
    }
   ],
   "pitfalls": [
@@ -384,6 +398,10 @@
    {
     "label": "Push protection on the command line",
     "url": "https://docs.github.com/en/code-security/how-tos/secure-your-secrets/work-with-leak-prevention/push-protection-on-the-command-line"
+   },
+   {
+    "label": "gh-secure, GitHub Security Lab's CLI extension",
+    "url": "https://github.com/GitHubSecurityLab/gh-secure"
    }
   ]
  },
@@ -549,6 +567,11 @@
     "label": "Turn it on for every public repo you own",
     "lang": "shell",
     "code": "gh repo list {owner} --visibility public --no-archived --source --limit 1000 \\\n  --json nameWithOwner --jq '.[].nameWithOwner' |\nwhile read -r r; do\n  gh api -X PUT \"repos/$r/private-vulnerability-reporting\" --silent && echo \"on: $r\"\ndone\n"
+   },
+   {
+    "label": "Or with gh-secure, GitHub Security Lab's extension for the GitHub CLI",
+    "lang": "shell",
+    "code": "gh extension install GitHubSecurityLab/gh-secure\ngh secure status --repo {owner}/{repo}          # what's on now\ngh secure vulnerability-reporting --repo {owner}/{repo}\n"
    }
   ],
   "pitfalls": [
@@ -563,6 +586,10 @@
    {
     "label": "Managing privately reported vulnerabilities",
     "url": "https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/fix-reported-vulnerabilities/manage-vulnerability-reports"
+   },
+   {
+    "label": "gh-secure, GitHub Security Lab's CLI extension",
+    "url": "https://github.com/GitHubSecurityLab/gh-secure"
    }
   ]
  },
